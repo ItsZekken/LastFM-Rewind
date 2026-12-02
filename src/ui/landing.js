@@ -142,7 +142,7 @@ export function renderLanding(container, { savedSessions = [], error = null, ini
                   autocomplete="off"
                 />
                 <p class="api-note">
-                  Sin API Key consultamos automáticamente tu historial sincronizado en ListenBrainz (sin registro ni claves). Si usas solo Last.fm con API Key Pro, pégala aquí o importa tu exportación JSON/CSV en la pestaña de al lado.
+                  Sin API Key consultamos automáticamente tu historial sincronizado en ListenBrainz. Si solo usas Last.fm, puedes pegar tu API Key aquí o exportar gratis tu CSV en la pestaña de al lado.
                 </p>
               </div>
             </details>
@@ -159,12 +159,12 @@ export function renderLanding(container, { savedSessions = [], error = null, ini
               </div>
               <div class="dropzone-title">Arrastra tu archivo de scrobbles aquí</div>
               <div class="dropzone-sub">
-                O haz clic para elegir un archivo. Todo se procesa localmente en tu dispositivo: tus datos nunca se suben a ningún servidor.
+                O haz clic para elegir un archivo. Todo se procesa localmente en tu dispositivo: tus datos nunca salen de tu navegador.
               </div>
               <div class="format-tags">
+                <span class="format-tag">lastfm-to-csv</span>
                 <span class="format-tag">lastfmstats JSON</span>
                 <span class="format-tag">ghan.nl JSON</span>
-                <span class="format-tag">lastfm-to-csv</span>
                 <span class="format-tag">ListenBrainz JSON</span>
                 <span class="format-tag">Spotify History</span>
               </div>
@@ -172,7 +172,9 @@ export function renderLanding(container, { savedSessions = [], error = null, ini
             </div>
 
             <p class="api-note">
-              ¿Cómo exportar tu Last.fm gratis? Usa herramientas como <strong>lastfmstats.com</strong>, <strong>benjaminbenben.com/lastfm-to-csv</strong> o <strong>lastfm-export</strong> y suelta aquí el JSON o CSV resultante.
+              ¿Aún no tienes tu archivo? Expórtalo gratis sin cuenta Pro en
+              <a href="https://benjaminbenben.com/lastfm-to-csv/" target="_blank" rel="noopener noreferrer" style="color:var(--accent-amber); text-decoration:underline;">benjaminbenben.com/lastfm-to-csv</a>
+              y arrastra aquí el CSV descargado.
             </p>
           </div>
 
@@ -218,8 +220,9 @@ export function renderLanding(container, { savedSessions = [], error = null, ini
           error.code === 'NEEDS_KEY_OR_FILE'
             ? `
           <div class="alert-actions">
+            <a href="https://benjaminbenben.com/lastfm-to-csv/" target="_blank" rel="noopener noreferrer" class="alert-action-btn" style="text-decoration:none;">Exportar CSV gratis ↗</a>
             <button type="button" class="alert-action-btn" id="err-switch-file">Subir archivo JSON / CSV</button>
-            <button type="button" class="alert-action-btn" id="err-try-zekken">Ver demo real (@itszekken)</button>
+            <button type="button" class="alert-action-btn" id="err-try-zekken">Ver demo (@itszekken)</button>
           </div>
         `
             : ''

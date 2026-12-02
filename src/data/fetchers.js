@@ -466,7 +466,7 @@ export async function fetchUserScrobbles({
         throw combined;
       }
       const err = new Error(
-        `No encontramos el historial público de @${cleanUser} en ListenBrainz. Desde el 1 de diciembre de 2026, Last.fm requiere API Key de cuenta Pro para consultas directas; puedes pegar tu API Key de Last.fm o subir un archivo JSON/CSV exportado.`
+        `No encontramos el historial público de @${cleanUser} en ListenBrainz. Puedes exportar tu historial gratis desde benjaminbenben.com/lastfm-to-csv y soltar el CSV aquí, o pegar una API Key de Last.fm.`
       );
       err.code = 'NEEDS_KEY_OR_FILE';
       throw err;
