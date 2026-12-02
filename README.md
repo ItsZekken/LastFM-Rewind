@@ -27,14 +27,3 @@ Todo corre **100% en tu navegador** — sin backend, sin rastreadores y sin subi
 npm install
 npm run dev
 ```
-
-## Pruebas y compilación
-
-```bash
-npm test
-npm run build
-```
-
-## Despliegue en GitHub Pages
-
-El repositorio incluye [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). Solo activa **Settings → Pages → Source: GitHub Actions** y cada `push` a `main` publicará automáticamente la app.
