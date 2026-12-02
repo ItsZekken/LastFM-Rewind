@@ -48,34 +48,34 @@ export function renderLanding(container, { savedSessions = [], error = null, ini
             <span class="brand-sub">ARCHIVO SONORO ANUAL</span>
           </div>
         </div>
-        <span class="landing-catalog">CAT. NO. LFM-${currentYear} // 100% EN TU NAVEGADOR</span>
+        <span class="landing-catalog">Edición ${currentYear} · 100% en tu navegador</span>
       </header>
 
       <main class="landing-main">
         <section class="landing-copy">
-          <span class="editorial-kicker">EDICIÓN ANUAL · PARA MELÓMANOS DE VERDAD</span>
+          <span class="editorial-kicker">Tu recap anual sin depender del streaming</span>
           <h1 class="landing-title">
-            Tu año en música,<br/><em>sin depender</em> de ninguna app de streaming.
+            Tu año en música,<br/><em>a tu manera</em>.
           </h1>
           <p class="landing-lead">
-            Escuches en FLAC local, reproductor hi-fi o donde sea: si haces scrobble en Last.fm, aquí tienes un Rewind al nivel del mejor recap del año. 14 capítulos con visualizador de audio en vivo, carrera de artistas mes a mes, cartas holográficas 3D, cajón de vinilos, minijuegos y pósters PNG.
+            Escuches en local, reproductor hi-fi o donde sea: si guardas tus scrobbles en Last.fm, aquí tienes un Rewind tipo Reels con visualizador de audio en vivo, sobre rasgable de cartas holográficas 3D, carrera de artistas, cajón de vinilos y pósters PNG.
           </p>
 
           <div class="landing-highlights">
             <div class="highlight-item">
-              <span class="highlight-num">01 // HISTORIA EN VIVO</span>
-              <span class="highlight-label">14 capítulos + visualizador</span>
-              <span class="highlight-desc">Audio FFT reactivo en vivo, carrera Top Artist Sprint, Edad Musical y Top Song Quiz.</span>
+              <span class="highlight-num">01</span>
+              <span class="highlight-label">Scroll tipo Reels + Audio</span>
+              <span class="highlight-desc">15 pantallas a pantalla completa con visualizador FFT en vivo, Top Artist Sprint y minijuegos.</span>
             </div>
             <div class="highlight-item">
-              <span class="highlight-num">02 // COLECCIÓN 3D</span>
-              <span class="highlight-label">Cartas holográficas & Vinilos</span>
-              <span class="highlight-desc">Cartas 3D descargables de tu Top 5, cajón de álbumes 3D, Sound Status y recibos.</span>
+              <span class="highlight-num">02</span>
+              <span class="highlight-label">Sobre 3D & Vinilos</span>
+              <span class="highlight-desc">Rasga el sobre de tus 5 cartas holográficas, gira tus álbumes en 3D y descubre tu lugar sonoro.</span>
             </div>
             <div class="highlight-item">
-              <span class="highlight-num">03 // ANUARIO & PNG</span>
-              <span class="highlight-label">365 días + 4 pósters HD</span>
-              <span class="highlight-desc">Calendario anual interactivo, número de Eddington y pósters 1080px listos para Stories.</span>
+              <span class="highlight-num">03</span>
+              <span class="highlight-label">Anuario & Pósters PNG</span>
+              <span class="highlight-desc">Calendario de 365 días, récords ocultos y tarjetas en alta resolución listas para Stories.</span>
             </div>
           </div>
         </section>

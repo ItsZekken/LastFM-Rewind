@@ -203,6 +203,13 @@ function renderExperienceShell() {
   const r = state.report;
   const years = r.availableYears || [];
 
+  // In Reels ('story') mode, give the vertical Reels feed 100% of the viewport with its own minimal floating HUD!
+  if (state.activeTab === 'story') {
+    appRoot.innerHTML = `<main id="experience-mount" style="flex:1; display:flex; flex-direction:column;"></main>`;
+    mountActiveTab();
+    return;
+  }
+
   appRoot.innerHTML = `
     <header class="topbar">
       <button type="button" id="topbar-home-btn" class="topbar-brand" title="Volver al inicio">
@@ -214,7 +221,7 @@ function renderExperienceShell() {
       </button>
 
       <nav class="topbar-tabs" aria-label="Secciones del Rewind">
-        <button type="button" class="tab-btn ${state.activeTab === 'story' ? 'active' : ''}" data-tab="story">Historia (14)</button>
+        <button type="button" class="tab-btn" data-tab="story">Reels (15)</button>
         <button type="button" class="tab-btn ${state.activeTab === 'archive' ? 'active' : ''}" data-tab="archive">Anuario Completo</button>
         <button type="button" class="tab-btn ${state.activeTab === 'cards' ? 'active' : ''}" data-tab="cards">Tarjetas PNG</button>
       </nav>
@@ -259,11 +266,7 @@ function renderExperienceShell() {
     btn.addEventListener('click', () => {
       const nextTab = btn.getAttribute('data-tab');
       if (nextTab === state.activeTab) return;
-      state.activeTab = nextTab;
-      appRoot.querySelectorAll('[data-tab]').forEach((b) =>
-        b.classList.toggle('active', b.getAttribute('data-tab') === state.activeTab)
-      );
-      mountActiveTab();
+      switchTab(nextTab);
     });
   });
 
@@ -310,6 +313,7 @@ function mountActiveTab() {
     state.activeView = createStoryView(mount, state.report, {
       onOpenCards: () => switchTab('cards'),
       onOpenArchive: () => switchTab('archive'),
+      onGoHome: () => showLanding(),
     });
   } else if (state.activeTab === 'archive') {
     state.activeView = createArchiveView(mount, state.report, state.session.scrobbles);
@@ -320,10 +324,7 @@ function mountActiveTab() {
 
 function switchTab(tab) {
   state.activeTab = tab;
-  appRoot.querySelectorAll('[data-tab]').forEach((b) =>
-    b.classList.toggle('active', b.getAttribute('data-tab') === state.activeTab)
-  );
-  mountActiveTab();
+  renderExperienceShell();
 }
 
 // Boot: check if ?user=... is in the URL for direct shareable links

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { parseScrobbleFile, parseTimestamp } from '../data/parsers.js';
-import { buildRewindReport } from '../data/analytics.js';
+import { buildRewindReport, pickSmartTrack } from '../data/analytics.js';
 
 test('parseTimestamp handles unix seconds, unix ms, ISO, and Last.fm human dates', () => {
   assert.equal(parseTimestamp(1796218378), 1796218378);
@@ -153,3 +153,30 @@ test('buildRewindReport computes streaks, Eddington, album sessions, loop binges
   assert.ok(report.yearAsBook.title.length > 0);
   assert.ok(report.listeningAge.age >= 16);
 });
+
+test('pickSmartTrack favors clear #1 dominance and varies evenly-distributed top tracks', () => {
+  // Dominant #1 (80% vs 20%) -> always picks #1
+  const dominant = [
+    { track: 'Anthem', count: 80, previewUrl: 'https://a' },
+    { track: 'B-Side', count: 20, previewUrl: 'https://b' },
+  ];
+  assert.equal(pickSmartTrack(dominant, { rng: () => 0.99 }).track, 'Anthem');
+
+  // Close distribution (156 vs 154 vs 140) -> varies across tracks!
+  const close = [
+    { track: 'Song A', count: 156, previewUrl: 'https://a' },
+    { track: 'Song B', count: 154, previewUrl: 'https://b' },
+    { track: 'Song C', count: 140, previewUrl: 'https://c' },
+  ];
+  const pickLow = pickSmartTrack(close, { rng: () => 0.05 });
+  const pickMid = pickSmartTrack(close, { rng: () => 0.5 });
+  const pickHigh = pickSmartTrack(close, { rng: () => 0.95 });
+  assert.equal(pickLow.track, 'Song A');
+  assert.equal(pickMid.track, 'Song B');
+  assert.equal(pickHigh.track, 'Song C');
+
+  // Respects excludeUrls to avoid repeating just-played track
+  const nonRepeat = pickSmartTrack(close, { excludeUrls: new Set(['https://a']), rng: () => 0.01 });
+  assert.notEqual(nonRepeat.track, 'Song A');
+});
+

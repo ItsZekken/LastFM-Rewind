@@ -1,9 +1,12 @@
 /**
- * Artwork, 30-second audio preview, genre, release year, duration & dynamic palette enrichment.
- * Uses Cover Art Archive (from MBIDs) + iTunes Search API (CORS-enabled, 600x600 art + previews).
+ * Strict, accurate artwork, 30s audio preview, genre, release year & palette enrichment.
+ * Fixes mismatched album covers (never substitutes an unrelated album from the same artist!)
+ * and enriches multiple top tracks per top artist for distribution-aware soundtrack variety.
  */
 
-const CACHE_KEY = 'lfm_rewind_art_cache_v2';
+import { pickSmartTrack } from './analytics.js';
+
+const CACHE_KEY = 'lfm_rewind_art_cache_v3';
 const memoryCache = new Map();
 
 function loadPersistedCache() {
@@ -26,12 +29,12 @@ function schedulePersist() {
   persistTimer = setTimeout(() => {
     persistTimer = null;
     try {
-      const entries = Array.from(memoryCache.entries()).slice(-360);
+      const entries = Array.from(memoryCache.entries()).slice(-420);
       localStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
     } catch {
       // ignore quota errors
     }
-  }, 1200);
+  }, 1000);
 }
 
 if (typeof window !== 'undefined') {
@@ -43,6 +46,7 @@ function normStr(s = '') {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -57,6 +61,39 @@ function artistMatches(expected, candidate) {
   return firstWord.length >= 3 && b.includes(firstWord);
 }
 
+/**
+ * Strict album title matcher so e.g. "OMAKASE" NEVER matches "Felicilandia"!
+ */
+function albumMatches(expected, candidate) {
+  const a = normStr(expected);
+  const b = normStr(candidate);
+  if (!a || !b) return false;
+  if (a === b || b.includes(a) || a.includes(b)) return true;
+
+  const stop = new Set(['the', 'deluxe', 'edition', 'explicit', 'single', 'ep', 'vol', 'pt', 'remastered', 'version']);
+  const tokensA = a.split(' ').filter((w) => w.length >= 2 && !stop.has(w));
+  const tokensB = new Set(b.split(' ').filter((w) => w.length >= 2 && !stop.has(w)));
+  if (!tokensA.length) return false;
+
+  let hits = 0;
+  for (const tok of tokensA) {
+    if (tokensB.has(tok)) hits++;
+  }
+  return hits / tokensA.length >= 0.6;
+}
+
+function trackMatches(expected, candidate) {
+  const a = normStr(expected);
+  const b = normStr(candidate);
+  if (!a || !b) return false;
+  if (a === b || b.includes(a) || a.includes(b)) return true;
+  const tokensA = a.split(' ').filter((w) => w.length >= 2);
+  const tokensB = new Set(b.split(' ').filter((w) => w.length >= 2));
+  if (!tokensA.length) return false;
+  const hits = tokensA.filter((w) => tokensB.has(w)).length;
+  return hits / tokensA.length >= 0.6;
+}
+
 function parseReleaseYear(releaseDate) {
   if (!releaseDate) return 0;
   const m = String(releaseDate).match(/^(\d{4})/);
@@ -65,7 +102,7 @@ function parseReleaseYear(releaseDate) {
   return y >= 1950 && y <= 2030 ? y : 0;
 }
 
-async function queryITunes(term, entity = 'song', limit = 5) {
+async function queryITunes(term, entity = 'song', limit = 6) {
   const params = new URLSearchParams({
     term,
     media: 'music',
@@ -78,7 +115,7 @@ async function queryITunes(term, entity = 'song', limit = 5) {
   return Array.isArray(data.results) ? data.results : [];
 }
 
-export async function enrichTrack({ artist, track, caaMbid = '', imageUrl = '' }) {
+export async function enrichTrack({ artist, track, album = '', caaMbid = '', imageUrl = '' }) {
   const key = `t::${normStr(artist)}::${normStr(track)}`;
   if (memoryCache.has(key)) return memoryCache.get(key);
 
@@ -89,20 +126,22 @@ export async function enrichTrack({ artist, track, caaMbid = '', imageUrl = '' }
   let releaseYear = 0;
 
   try {
-    const results = await queryITunes(`${artist} ${track}`, 'song', 6);
-    const exact =
-      results.find((r) => artistMatches(artist, r.artistName) && normStr(r.trackName).includes(normStr(track))) ||
-      results.find((r) => artistMatches(artist, r.artistName)) ||
-      results[0];
+    const results = await queryITunes(`${artist} ${track}`, 'song', 8);
+    // Prefer exact track + exact album match, then exact track + artist match
+    const match =
+      (album && results.find((r) => artistMatches(artist, r.artistName) && trackMatches(track, r.trackName) && albumMatches(album, r.collectionName))) ||
+      results.find((r) => artistMatches(artist, r.artistName) && trackMatches(track, r.trackName)) ||
+      results.find((r) => artistMatches(artist, r.artistName) && album && albumMatches(album, r.collectionName)) ||
+      null;
 
-    if (exact) {
-      if (exact.artworkUrl100) {
-        artwork = exact.artworkUrl100.replace('100x100bb', '600x600bb');
+    if (match) {
+      if (match.artworkUrl100) {
+        artwork = match.artworkUrl100.replace('100x100bb', '600x600bb');
       }
-      previewUrl = exact.previewUrl || '';
-      genre = exact.primaryGenreName || '';
-      durationMs = Number(exact.trackTimeMillis) || 0;
-      releaseYear = parseReleaseYear(exact.releaseDate);
+      previewUrl = match.previewUrl || '';
+      genre = match.primaryGenreName || '';
+      durationMs = Number(match.trackTimeMillis) || 0;
+      releaseYear = parseReleaseYear(match.releaseDate);
     }
   } catch {
     // Graceful fallback
@@ -114,30 +153,56 @@ export async function enrichTrack({ artist, track, caaMbid = '', imageUrl = '' }
   return info;
 }
 
-export async function enrichAlbum({ artist, album, caaMbid = '', imageUrl = '' }) {
+/**
+ * Strict multi-strategy album enrichment:
+ * 1) iTunes entity=album with strict albumMatches()
+ * 2) iTunes entity=song with one of the album's real tracks (solves albums like OMAKASE!)
+ * 3) iTunes entity=song with cleaned album title
+ * NEVER falls back to an unrelated album by the same artist!
+ */
+export async function enrichAlbum({ artist, album, sampleTrack = '', sampleTracks = [], caaMbid = '', imageUrl = '' }) {
   const key = `al::${normStr(artist)}::${normStr(album)}`;
   if (memoryCache.has(key)) return memoryCache.get(key);
 
   let artwork = imageUrl || (caaMbid ? `https://coverartarchive.org/release/${caaMbid}/front-500` : '');
   let genre = '';
   let releaseYear = 0;
+  let matched = null;
+
+  const cleanAlbum = normStr(album);
 
   try {
-    const results = await queryITunes(`${artist} ${album}`, 'album', 5);
-    const match =
-      results.find((r) => artistMatches(artist, r.artistName) && normStr(r.collectionName).includes(normStr(album))) ||
-      results.find((r) => artistMatches(artist, r.artistName)) ||
-      results[0];
+    // Strategy 1: direct album search with strict album title verification
+    const albRes = await queryITunes(`${artist} ${cleanAlbum}`, 'album', 8);
+    matched = albRes.find((r) => artistMatches(artist, r.artistName) && albumMatches(album, r.collectionName)) || null;
 
-    if (match) {
-      if (match.artworkUrl100) {
-        artwork = match.artworkUrl100.replace('100x100bb', '600x600bb');
+    // Strategy 2: search by an actual track from this album (e.g. "Alvaro Diaz SELEDA." -> returns OMAKASE!)
+    if (!matched) {
+      const tracksToTry = sampleTracks?.length ? sampleTracks.slice(0, 2) : sampleTrack ? [sampleTrack] : [];
+      for (const trk of tracksToTry) {
+        const songRes = await queryITunes(`${artist} ${trk}`, 'song', 8);
+        matched =
+          songRes.find((r) => artistMatches(artist, r.artistName) && albumMatches(album, r.collectionName)) || null;
+        if (matched) break;
       }
-      genre = match.primaryGenreName || '';
-      releaseYear = parseReleaseYear(match.releaseDate);
+    }
+
+    // Strategy 3: song search with cleaned album name
+    if (!matched && cleanAlbum) {
+      const songRes = await queryITunes(`${artist} ${cleanAlbum}`, 'song', 8);
+      matched =
+        songRes.find((r) => artistMatches(artist, r.artistName) && albumMatches(album, r.collectionName)) || null;
+    }
+
+    if (matched) {
+      if (matched.artworkUrl100) {
+        artwork = matched.artworkUrl100.replace('100x100bb', '600x600bb');
+      }
+      genre = matched.primaryGenreName || '';
+      releaseYear = parseReleaseYear(matched.releaseDate);
     }
   } catch {
-    // fallback
+    // Keep caaMbid/imageUrl fallback only
   }
 
   const info = { artwork, genre, releaseYear };
@@ -158,8 +223,11 @@ export async function enrichArtist({ artist, topTrack = '', caaMbid = '', imageU
 
   try {
     const query = topTrack ? `${artist} ${topTrack}` : artist;
-    const results = await queryITunes(query, 'song', 5);
-    const match = results.find((r) => artistMatches(artist, r.artistName)) || results[0];
+    const results = await queryITunes(query, 'song', 6);
+    const match =
+      (topTrack && results.find((r) => artistMatches(artist, r.artistName) && trackMatches(topTrack, r.trackName))) ||
+      results.find((r) => artistMatches(artist, r.artistName)) ||
+      null;
     if (match) {
       if (match.artworkUrl100) {
         artwork = match.artworkUrl100.replace('100x100bb', '600x600bb');
@@ -296,49 +364,53 @@ export function generateFallbackSleeve(title = 'LFM', subtitle = '') {
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
-/**
- * Recompute top genres (with playable sample tracks!) and real Listening Age from enriched release years.
- */
 function recomputeEnrichedInsights(report) {
-  // 1. Top Genres with sample preview track
+  // 1. Top Genres with pool of playable tracks (distribution-aware!)
   const genreMap = new Map();
 
   const registerGenre = (genre, weight, sample) => {
     if (!genre) return;
     let rec = genreMap.get(genre);
     if (!rec) {
-      rec = { genre, weight: 0, sample: null, artists: new Set() };
+      rec = { genre, weight: 0, samples: [], artists: new Set() };
       genreMap.set(genre, rec);
     }
     rec.weight += weight;
     if (sample?.artist) rec.artists.add(sample.artist);
-    if (!rec.sample && sample?.previewUrl) {
-      rec.sample = sample;
+    if (sample?.previewUrl && !rec.samples.some((s) => s.previewUrl === sample.previewUrl)) {
+      rec.samples.push(sample);
     }
   };
 
   for (const a of report.topArtists.slice(0, 15)) {
-    registerGenre(a.genre, a.count, {
-      artist: a.artist,
-      track: a.sampleTrack || a.topTrack?.track || a.artist,
-      previewUrl: a.previewUrl,
-      artwork: a.artwork,
-    });
+    const artistTracks = (a.topTracks || []).filter((t) => t.previewUrl);
+    if (artistTracks.length) {
+      for (const tr of artistTracks) {
+        registerGenre(a.genre, tr.count, {
+          artist: a.artist,
+          track: tr.track,
+          count: tr.count,
+          previewUrl: tr.previewUrl,
+          artwork: tr.artwork || a.artwork,
+        });
+      }
+    } else {
+      registerGenre(a.genre, a.count, {
+        artist: a.artist,
+        track: a.sampleTrack || a.topTrack?.track || a.artist,
+        count: a.count,
+        previewUrl: a.previewUrl,
+        artwork: a.artwork,
+      });
+    }
   }
-  for (const t of report.topTracks.slice(0, 12)) {
+  for (const t of report.topTracks.slice(0, 14)) {
     registerGenre(t.genre, Math.round(t.count * 0.65), {
       artist: t.artist,
       track: t.track,
+      count: t.count,
       previewUrl: t.previewUrl,
       artwork: t.artwork,
-    });
-  }
-  for (const al of report.topAlbums.slice(0, 10)) {
-    registerGenre(al.genre, Math.round(al.count * 0.4), {
-      artist: al.artist,
-      track: al.album,
-      previewUrl: '',
-      artwork: al.artwork,
     });
   }
 
@@ -351,25 +423,47 @@ function recomputeEnrichedInsights(report) {
       genre: g.genre,
       weight: g.weight,
       share: Math.max(4, Math.round((g.weight / totalGenreWeight) * 100)),
-      sample: g.sample,
+      samples: g.samples,
+      sample: pickSmartTrack(g.samples, { requirePreview: true }) || g.samples[0] || null,
       artistCount: g.artists.size,
     }));
 
-  // 2. Real Listening Age (Reminiscence bump: formative years around age 18-20)
+  // 2. Real Listening Age with artwork-backed oldest & newest gems!
   const samples = [];
   for (const al of report.topAlbums.slice(0, 10)) {
     if (al.releaseYear) {
-      samples.push({ year: al.releaseYear, weight: al.count, label: `${al.album} (${al.artist})` });
+      samples.push({
+        year: al.releaseYear,
+        weight: al.count,
+        title: al.album,
+        artist: al.artist,
+        artwork: al.artwork,
+        label: `${al.album} (${al.artist})`,
+      });
     }
   }
-  for (const t of report.topTracks.slice(0, 12)) {
+  for (const t of report.topTracks.slice(0, 14)) {
     if (t.releaseYear) {
-      samples.push({ year: t.releaseYear, weight: t.count * 1.3, label: `${t.track} — ${t.artist}` });
+      samples.push({
+        year: t.releaseYear,
+        weight: t.count * 1.3,
+        title: t.track,
+        artist: t.artist,
+        artwork: t.artwork,
+        label: `${t.track} — ${t.artist}`,
+      });
     }
   }
   for (const a of report.topArtists.slice(0, 12)) {
     if (a.releaseYear) {
-      samples.push({ year: a.releaseYear, weight: a.count * 0.7, label: a.artist });
+      samples.push({
+        year: a.releaseYear,
+        weight: a.count * 0.6,
+        title: a.sampleTrack || a.artist,
+        artist: a.artist,
+        artwork: a.artwork,
+        label: a.artist,
+      });
     }
   }
 
@@ -378,9 +472,8 @@ function recomputeEnrichedInsights(report) {
     const totalW = samples.reduce((s, x) => s + x.weight, 0);
     const weightedYear = samples.reduce((s, x) => s + x.year * x.weight, 0) / totalW;
     const avgGap = Math.max(0, refYear - weightedYear);
-    const age = Math.max(16, Math.min(72, Math.round(18 + avgGap * 1.12)));
+    const age = Math.max(16, Math.min(72, Math.round(18 + avgGap * 1.15)));
 
-    // Decade buckets
     const decadeCounts = new Map();
     for (const s of samples) {
       const dec = `${Math.floor(s.year / 10) * 10}s`;
@@ -394,23 +487,27 @@ function recomputeEnrichedInsights(report) {
     const oldest = sortedByYear[0];
     const newest = sortedByYear[sortedByYear.length - 1];
 
-    let verdict = 'Tu brújula sonora vive en el presente, pero con respeto absoluto a los clásicos.';
+    let verdict = 'Un pie en el presente y el otro en los clásicos que nunca pasan de moda.';
     if (age <= 21) {
-      verdict = 'Vives en la frontera exacta de lo que suena hoy: radar actualizado al minuto.';
-    } else if (age <= 29) {
-      verdict = 'Equilibrio perfecto entre estrenos recientes y joyas modernas de la última década.';
-    } else if (age <= 40) {
-      verdict = 'Alma nostálgica con oídos de coleccionista: mezclas hits actuales con pilares de los 2000s.';
+      verdict = 'Radar 100% en tiempo real: tus oídos viven en el estreno de hoy.';
+    } else if (age <= 28) {
+      verdict = 'Mezclas estrenos fresquísimos con joyas de culto sin pestañear.';
+    } else if (age <= 39) {
+      verdict = 'Alma nostálgica con criterio propio: los 2000s y lo actual conviven en tu biblioteca.';
     } else {
-      verdict = 'Un espíritu clásico e inmortal: tu biblioteca respira historia pura de la música.';
+      verdict = 'Espíritu clásico e inmortal: tu biblioteca respira historia pura.';
     }
 
     report.listeningAge = {
       age,
       avgReleaseYear: Math.round(weightedYear),
       decades,
-      oldest: oldest ? { year: oldest.year, label: oldest.label } : null,
-      newest: newest ? { year: newest.year, label: newest.label } : null,
+      oldest: oldest
+        ? { year: oldest.year, title: oldest.title, artist: oldest.artist, artwork: oldest.artwork, label: oldest.label }
+        : null,
+      newest: newest
+        ? { year: newest.year, title: newest.title, artist: newest.artist, artwork: newest.artwork, label: newest.label }
+        : null,
       verdict,
       isEstimated: false,
     };
@@ -420,11 +517,13 @@ function recomputeEnrichedInsights(report) {
 export async function enrichReport(report, onUpdate) {
   const tasks = [];
 
+  // Enrich top 12 tracks
   for (const t of report.topTracks.slice(0, 12)) {
     tasks.push(async () => {
       const info = await enrichTrack({
         artist: t.artist,
         track: t.track,
+        album: t.album,
         caaMbid: t.caaMbid,
         imageUrl: t.imageUrl,
       });
@@ -436,7 +535,25 @@ export async function enrichReport(report, onUpdate) {
     });
   }
 
-  for (const a of report.topArtists.slice(0, 14)) {
+  // Enrich top 10 albums using their REAL sample tracks so covers NEVER mismatch!
+  for (const al of report.topAlbums.slice(0, 10)) {
+    tasks.push(async () => {
+      const info = await enrichAlbum({
+        artist: al.artist,
+        album: al.album,
+        sampleTrack: al.sampleTrack,
+        sampleTracks: al.sampleTracks,
+        caaMbid: al.caaMbid,
+        imageUrl: al.imageUrl,
+      });
+      if (info.artwork) al.artwork = info.artwork;
+      if (info.genre) al.genre = info.genre;
+      if (info.releaseYear) al.releaseYear = info.releaseYear;
+    });
+  }
+
+  // Enrich top 12 artists + Top 3 tracks of each Top 5 artist (for smart distribution-aware audio variety!)
+  for (const a of report.topArtists.slice(0, 12)) {
     tasks.push(async () => {
       const info = await enrichArtist({
         artist: a.artist,
@@ -452,31 +569,36 @@ export async function enrichReport(report, onUpdate) {
     });
   }
 
-  for (const al of report.topAlbums.slice(0, 10)) {
-    tasks.push(async () => {
-      const info = await enrichAlbum({
-        artist: al.artist,
-        album: al.album,
-        caaMbid: al.caaMbid,
-        imageUrl: al.imageUrl,
+  for (const a of report.topArtists.slice(0, 5)) {
+    for (const tr of (a.topTracks || []).slice(0, 4)) {
+      tasks.push(async () => {
+        const info = await enrichTrack({
+          artist: a.artist,
+          track: tr.track,
+          album: tr.album,
+        });
+        if (info.previewUrl) tr.previewUrl = info.previewUrl;
+        if (info.artwork) tr.artwork = info.artwork;
       });
-      if (info.artwork) al.artwork = info.artwork;
-      if (info.genre) al.genre = info.genre;
-      if (info.releaseYear) al.releaseYear = info.releaseYear;
-    });
+    }
   }
 
+  // Monthly era leaders (enrich top 2 tracks per month for variety)
   for (const m of report.months) {
     if (!m.topArtist) continue;
     tasks.push(async () => {
+      const chosen = pickSmartTrack(m.topTracks || (m.topTrack ? [m.topTrack] : [])) || m.topTrack;
       const info = await enrichArtist({
         artist: m.topArtist.artist,
-        topTrack: m.topTrack?.track || '',
+        topTrack: chosen?.track || '',
         caaMbid: m.topArtist.caaMbid || '',
       });
       if (info.artwork) m.artwork = info.artwork;
       if (info.genre) m.genre = info.genre;
-      if (info.previewUrl) m.previewUrl = info.previewUrl;
+      if (info.previewUrl) {
+        m.previewUrl = info.previewUrl;
+        m.previewTrack = chosen?.track || info.sampleTrack || m.topArtist.artist;
+      }
     });
   }
 
@@ -486,6 +608,7 @@ export async function enrichReport(report, onUpdate) {
       const info = await enrichTrack({
         artist: fs.artist,
         track: fs.track,
+        album: fs.album,
         caaMbid: fs.caaMbid,
         imageUrl: fs.imageUrl,
       });
@@ -507,7 +630,7 @@ export async function enrichReport(report, onUpdate) {
         // continue
       }
       completed++;
-      if (completed % 4 === 0 || completed === tasks.length) {
+      if (completed % 5 === 0 || completed === tasks.length) {
         recomputeEnrichedInsights(report);
         onUpdate?.();
       }
