@@ -58,24 +58,24 @@ export function renderLanding(container, { savedSessions = [], error = null, ini
             Tu año en música,<br/><em>sin depender</em> de ninguna app de streaming.
           </h1>
           <p class="landing-lead">
-            Escuches en FLAC local, reproductor hi-fi o donde sea: si haces scrobble en Last.fm, aquí tienes el Rewind que tu biblioteca merece. 11 capítulos interactivos, reloj biológico, tus 12 eras mensuales y pósters PNG listos para compartir.
+            Escuches en FLAC local, reproductor hi-fi o donde sea: si haces scrobble en Last.fm, aquí tienes un Rewind al nivel del mejor recap del año. 14 capítulos con visualizador de audio en vivo, carrera de artistas mes a mes, cartas holográficas 3D, cajón de vinilos, minijuegos y pósters PNG.
           </p>
 
           <div class="landing-highlights">
             <div class="highlight-item">
-              <span class="highlight-num">01 // HISTORIA</span>
-              <span class="highlight-label">11 capítulos con audio</span>
-              <span class="highlight-desc">Previews de 30s, portadas en alta resolución y tu arquetipo musical.</span>
+              <span class="highlight-num">01 // HISTORIA EN VIVO</span>
+              <span class="highlight-label">14 capítulos + visualizador</span>
+              <span class="highlight-desc">Audio FFT reactivo en vivo, carrera Top Artist Sprint, Edad Musical y Top Song Quiz.</span>
             </div>
             <div class="highlight-item">
-              <span class="highlight-num">02 // ARCHIVO</span>
-              <span class="highlight-label">Anuario completo</span>
-              <span class="highlight-desc">Mapa de calor de 365 días, sesiones de álbum completo y récords en bucle.</span>
+              <span class="highlight-num">02 // COLECCIÓN 3D</span>
+              <span class="highlight-label">Cartas holográficas & Vinilos</span>
+              <span class="highlight-desc">Cartas 3D descargables de tu Top 5, cajón de álbumes 3D, Sound Status y recibos.</span>
             </div>
             <div class="highlight-item">
-              <span class="highlight-num">03 // PÓSTERS</span>
-              <span class="highlight-label">4 tarjetas PNG HD</span>
-              <span class="highlight-desc">Vinilo editorial, póster de festival, recibo de disquería y resumen 4:5.</span>
+              <span class="highlight-num">03 // ANUARIO & PNG</span>
+              <span class="highlight-label">365 días + 4 pósters HD</span>
+              <span class="highlight-desc">Calendario anual interactivo, número de Eddington y pósters 1080px listos para Stories.</span>
             </div>
           </div>
         </section>

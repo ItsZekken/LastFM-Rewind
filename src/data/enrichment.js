@@ -1,9 +1,9 @@
 /**
- * Artwork, 30-second audio preview, genre, duration & dynamic palette enrichment.
+ * Artwork, 30-second audio preview, genre, release year, duration & dynamic palette enrichment.
  * Uses Cover Art Archive (from MBIDs) + iTunes Search API (CORS-enabled, 600x600 art + previews).
  */
 
-const CACHE_KEY = 'lfm_rewind_art_cache_v1';
+const CACHE_KEY = 'lfm_rewind_art_cache_v2';
 const memoryCache = new Map();
 
 function loadPersistedCache() {
@@ -26,7 +26,7 @@ function schedulePersist() {
   persistTimer = setTimeout(() => {
     persistTimer = null;
     try {
-      const entries = Array.from(memoryCache.entries()).slice(-300);
+      const entries = Array.from(memoryCache.entries()).slice(-360);
       localStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
     } catch {
       // ignore quota errors
@@ -57,9 +57,14 @@ function artistMatches(expected, candidate) {
   return firstWord.length >= 3 && b.includes(firstWord);
 }
 
-/**
- * Search iTunes API for a track, album, or artist.
- */
+function parseReleaseYear(releaseDate) {
+  if (!releaseDate) return 0;
+  const m = String(releaseDate).match(/^(\d{4})/);
+  if (!m) return 0;
+  const y = Number(m[1]);
+  return y >= 1950 && y <= 2030 ? y : 0;
+}
+
 async function queryITunes(term, entity = 'song', limit = 5) {
   const params = new URLSearchParams({
     term,
@@ -73,10 +78,7 @@ async function queryITunes(term, entity = 'song', limit = 5) {
   return Array.isArray(data.results) ? data.results : [];
 }
 
-/**
- * Enrich a track with artwork, 30s preview URL, genre, and duration.
- */
-export async function enrichTrack({ artist, track, album = '', caaMbid = '', imageUrl = '' }) {
+export async function enrichTrack({ artist, track, caaMbid = '', imageUrl = '' }) {
   const key = `t::${normStr(artist)}::${normStr(track)}`;
   if (memoryCache.has(key)) return memoryCache.get(key);
 
@@ -84,6 +86,7 @@ export async function enrichTrack({ artist, track, album = '', caaMbid = '', ima
   let previewUrl = '';
   let genre = '';
   let durationMs = 0;
+  let releaseYear = 0;
 
   try {
     const results = await queryITunes(`${artist} ${track}`, 'song', 6);
@@ -99,26 +102,25 @@ export async function enrichTrack({ artist, track, album = '', caaMbid = '', ima
       previewUrl = exact.previewUrl || '';
       genre = exact.primaryGenreName || '';
       durationMs = Number(exact.trackTimeMillis) || 0;
+      releaseYear = parseReleaseYear(exact.releaseDate);
     }
   } catch {
     // Graceful fallback
   }
 
-  const info = { artwork, previewUrl, genre, durationMs };
+  const info = { artwork, previewUrl, genre, durationMs, releaseYear };
   memoryCache.set(key, info);
   schedulePersist();
   return info;
 }
 
-/**
- * Enrich an album with 600x600 cover art and genre.
- */
 export async function enrichAlbum({ artist, album, caaMbid = '', imageUrl = '' }) {
   const key = `al::${normStr(artist)}::${normStr(album)}`;
   if (memoryCache.has(key)) return memoryCache.get(key);
 
   let artwork = imageUrl || (caaMbid ? `https://coverartarchive.org/release/${caaMbid}/front-500` : '');
   let genre = '';
+  let releaseYear = 0;
 
   try {
     const results = await queryITunes(`${artist} ${album}`, 'album', 5);
@@ -132,20 +134,18 @@ export async function enrichAlbum({ artist, album, caaMbid = '', imageUrl = '' }
         artwork = match.artworkUrl100.replace('100x100bb', '600x600bb');
       }
       genre = match.primaryGenreName || '';
+      releaseYear = parseReleaseYear(match.releaseDate);
     }
   } catch {
-    // fallback to caaMbid or generated sleeve
+    // fallback
   }
 
-  const info = { artwork, genre };
+  const info = { artwork, genre, releaseYear };
   memoryCache.set(key, info);
   schedulePersist();
   return info;
 }
 
-/**
- * Enrich an artist with representative cover artwork, genre, and a signature preview track.
- */
 export async function enrichArtist({ artist, topTrack = '', caaMbid = '', imageUrl = '' }) {
   const key = `ar::${normStr(artist)}`;
   if (memoryCache.has(key)) return memoryCache.get(key);
@@ -153,6 +153,8 @@ export async function enrichArtist({ artist, topTrack = '', caaMbid = '', imageU
   let artwork = imageUrl || (caaMbid ? `https://coverartarchive.org/release/${caaMbid}/front-500` : '');
   let genre = '';
   let previewUrl = '';
+  let releaseYear = 0;
+  let sampleTrack = topTrack || '';
 
   try {
     const query = topTrack ? `${artist} ${topTrack}` : artist;
@@ -164,21 +166,19 @@ export async function enrichArtist({ artist, topTrack = '', caaMbid = '', imageU
       }
       genre = match.primaryGenreName || '';
       previewUrl = match.previewUrl || '';
+      releaseYear = parseReleaseYear(match.releaseDate);
+      sampleTrack = match.trackName || topTrack || artist;
     }
   } catch {
     // fallback
   }
 
-  const info = { artwork, genre, previewUrl };
+  const info = { artwork, genre, previewUrl, releaseYear, sampleTrack };
   memoryCache.set(key, info);
   schedulePersist();
   return info;
 }
 
-/**
- * Extract a refined, editorial HSL ambient accent color from an image URL using an offscreen canvas.
- * Returns CSS color string like "hsl(14, 72%, 48%)" or fallback vermilion.
- */
 const colorCache = new Map();
 
 export function extractDominantColor(imageUrl) {
@@ -218,7 +218,6 @@ export function extractDominantColor(imageUrl) {
           const d = max - min;
           const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
 
-          // Avoid very dark, washed out white, or near-purple hues if low sat
           if (l < 0.16 || l > 0.82 || s < 0.18) continue;
 
           let h = 0;
@@ -228,7 +227,6 @@ export function extractDominantColor(imageUrl) {
             else h = ((r - g) / d + 4) * 60;
           }
 
-          // Favor vibrant mid-lightness pigments
           const score = s * (1 - Math.abs(l - 0.5) * 1.4);
           if (score > bestScore) {
             bestScore = score;
@@ -259,9 +257,6 @@ export function extractDominantColor(imageUrl) {
   });
 }
 
-/**
- * Deterministic, editorial vinyl sleeve fallback SVG data URI (no generic broken icons!).
- */
 const SLEEVE_PALETTES = [
   ['#2A1713', '#E03A24', '#F4F0E8'],
   ['#1E2219', '#C89B3C', '#F4F0E8'],
@@ -302,18 +297,134 @@ export function generateFallbackSleeve(title = 'LFM', subtitle = '') {
 }
 
 /**
- * Concurrently enrich the top items of an analytics report with artwork, audio previews & genres.
+ * Recompute top genres (with playable sample tracks!) and real Listening Age from enriched release years.
  */
+function recomputeEnrichedInsights(report) {
+  // 1. Top Genres with sample preview track
+  const genreMap = new Map();
+
+  const registerGenre = (genre, weight, sample) => {
+    if (!genre) return;
+    let rec = genreMap.get(genre);
+    if (!rec) {
+      rec = { genre, weight: 0, sample: null, artists: new Set() };
+      genreMap.set(genre, rec);
+    }
+    rec.weight += weight;
+    if (sample?.artist) rec.artists.add(sample.artist);
+    if (!rec.sample && sample?.previewUrl) {
+      rec.sample = sample;
+    }
+  };
+
+  for (const a of report.topArtists.slice(0, 15)) {
+    registerGenre(a.genre, a.count, {
+      artist: a.artist,
+      track: a.sampleTrack || a.topTrack?.track || a.artist,
+      previewUrl: a.previewUrl,
+      artwork: a.artwork,
+    });
+  }
+  for (const t of report.topTracks.slice(0, 12)) {
+    registerGenre(t.genre, Math.round(t.count * 0.65), {
+      artist: t.artist,
+      track: t.track,
+      previewUrl: t.previewUrl,
+      artwork: t.artwork,
+    });
+  }
+  for (const al of report.topAlbums.slice(0, 10)) {
+    registerGenre(al.genre, Math.round(al.count * 0.4), {
+      artist: al.artist,
+      track: al.album,
+      previewUrl: '',
+      artwork: al.artwork,
+    });
+  }
+
+  const totalGenreWeight = Array.from(genreMap.values()).reduce((s, g) => s + g.weight, 0) || 1;
+  report.topGenres = Array.from(genreMap.values())
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, 5)
+    .map((g, idx) => ({
+      rank: idx + 1,
+      genre: g.genre,
+      weight: g.weight,
+      share: Math.max(4, Math.round((g.weight / totalGenreWeight) * 100)),
+      sample: g.sample,
+      artistCount: g.artists.size,
+    }));
+
+  // 2. Real Listening Age (Reminiscence bump: formative years around age 18-20)
+  const samples = [];
+  for (const al of report.topAlbums.slice(0, 10)) {
+    if (al.releaseYear) {
+      samples.push({ year: al.releaseYear, weight: al.count, label: `${al.album} (${al.artist})` });
+    }
+  }
+  for (const t of report.topTracks.slice(0, 12)) {
+    if (t.releaseYear) {
+      samples.push({ year: t.releaseYear, weight: t.count * 1.3, label: `${t.track} — ${t.artist}` });
+    }
+  }
+  for (const a of report.topArtists.slice(0, 12)) {
+    if (a.releaseYear) {
+      samples.push({ year: a.releaseYear, weight: a.count * 0.7, label: a.artist });
+    }
+  }
+
+  if (samples.length >= 3) {
+    const refYear = report.year === 'all' ? new Date().getFullYear() : Number(report.year);
+    const totalW = samples.reduce((s, x) => s + x.weight, 0);
+    const weightedYear = samples.reduce((s, x) => s + x.year * x.weight, 0) / totalW;
+    const avgGap = Math.max(0, refYear - weightedYear);
+    const age = Math.max(16, Math.min(72, Math.round(18 + avgGap * 1.12)));
+
+    // Decade buckets
+    const decadeCounts = new Map();
+    for (const s of samples) {
+      const dec = `${Math.floor(s.year / 10) * 10}s`;
+      decadeCounts.set(dec, (decadeCounts.get(dec) || 0) + s.weight);
+    }
+    const decades = Array.from(decadeCounts.entries())
+      .map(([decade, w]) => ({ decade, pct: Math.round((w / totalW) * 100) }))
+      .sort((a, b) => Number(a.decade.slice(0, 4)) - Number(b.decade.slice(0, 4)));
+
+    const sortedByYear = [...samples].sort((a, b) => a.year - b.year);
+    const oldest = sortedByYear[0];
+    const newest = sortedByYear[sortedByYear.length - 1];
+
+    let verdict = 'Tu brújula sonora vive en el presente, pero con respeto absoluto a los clásicos.';
+    if (age <= 21) {
+      verdict = 'Vives en la frontera exacta de lo que suena hoy: radar actualizado al minuto.';
+    } else if (age <= 29) {
+      verdict = 'Equilibrio perfecto entre estrenos recientes y joyas modernas de la última década.';
+    } else if (age <= 40) {
+      verdict = 'Alma nostálgica con oídos de coleccionista: mezclas hits actuales con pilares de los 2000s.';
+    } else {
+      verdict = 'Un espíritu clásico e inmortal: tu biblioteca respira historia pura de la música.';
+    }
+
+    report.listeningAge = {
+      age,
+      avgReleaseYear: Math.round(weightedYear),
+      decades,
+      oldest: oldest ? { year: oldest.year, label: oldest.label } : null,
+      newest: newest ? { year: newest.year, label: newest.label } : null,
+      verdict,
+      isEstimated: false,
+    };
+  }
+}
+
 export async function enrichReport(report, onUpdate) {
   const tasks = [];
 
-  // Top 10 tracks
-  for (const t of report.topTracks.slice(0, 10)) {
+  for (const t of report.topTracks.slice(0, 12)) {
     tasks.push(async () => {
       const info = await enrichTrack({
         artist: t.artist,
         track: t.track,
-        album: t.album,
         caaMbid: t.caaMbid,
         imageUrl: t.imageUrl,
       });
@@ -321,11 +432,11 @@ export async function enrichReport(report, onUpdate) {
       if (info.previewUrl) t.previewUrl = info.previewUrl;
       if (info.genre) t.genre = info.genre;
       if (info.durationMs) t.durationMs = info.durationMs;
+      if (info.releaseYear) t.releaseYear = info.releaseYear;
     });
   }
 
-  // Top 10 artists
-  for (const a of report.topArtists.slice(0, 10)) {
+  for (const a of report.topArtists.slice(0, 14)) {
     tasks.push(async () => {
       const info = await enrichArtist({
         artist: a.artist,
@@ -336,10 +447,11 @@ export async function enrichReport(report, onUpdate) {
       if (info.artwork) a.artwork = info.artwork;
       if (info.genre) a.genre = info.genre;
       if (info.previewUrl) a.previewUrl = info.previewUrl;
+      if (info.releaseYear) a.releaseYear = info.releaseYear;
+      if (info.sampleTrack) a.sampleTrack = info.sampleTrack;
     });
   }
 
-  // Top 10 albums
   for (const al of report.topAlbums.slice(0, 10)) {
     tasks.push(async () => {
       const info = await enrichAlbum({
@@ -350,10 +462,10 @@ export async function enrichReport(report, onUpdate) {
       });
       if (info.artwork) al.artwork = info.artwork;
       if (info.genre) al.genre = info.genre;
+      if (info.releaseYear) al.releaseYear = info.releaseYear;
     });
   }
 
-  // Monthly era leaders (for months with scrobbles)
   for (const m of report.months) {
     if (!m.topArtist) continue;
     tasks.push(async () => {
@@ -364,17 +476,16 @@ export async function enrichReport(report, onUpdate) {
       });
       if (info.artwork) m.artwork = info.artwork;
       if (info.genre) m.genre = info.genre;
+      if (info.previewUrl) m.previewUrl = info.previewUrl;
     });
   }
 
-  // First scrobble of the year
   if (report.firstScrobble) {
     tasks.push(async () => {
       const fs = report.firstScrobble;
       const info = await enrichTrack({
         artist: fs.artist,
         track: fs.track,
-        album: fs.album,
         caaMbid: fs.caaMbid,
         imageUrl: fs.imageUrl,
       });
@@ -383,7 +494,6 @@ export async function enrichReport(report, onUpdate) {
     });
   }
 
-  // Execute with small concurrency (4 workers) so we don't trip iTunes rate limits
   const concurrency = 4;
   let index = 0;
   let completed = 0;
@@ -398,7 +508,7 @@ export async function enrichReport(report, onUpdate) {
       }
       completed++;
       if (completed % 4 === 0 || completed === tasks.length) {
-        recomputeGenresFromEnrichment(report);
+        recomputeEnrichedInsights(report);
         onUpdate?.();
       }
     }
@@ -406,15 +516,8 @@ export async function enrichReport(report, onUpdate) {
 
   await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
-  // Extract dominant colors for hero items
-  const heroArtworks = [
-    report.topTracks[0]?.artwork,
-    report.topArtists[0]?.artwork,
-    report.topAlbums[0]?.artwork,
-  ].filter(Boolean);
-
-  if (heroArtworks[0]) {
-    report.palette.track = await extractDominantColor(heroArtworks[0]);
+  if (report.topTracks[0]?.artwork) {
+    report.palette.track = await extractDominantColor(report.topTracks[0].artwork);
   }
   if (report.topArtists[0]?.artwork) {
     report.palette.artist = await extractDominantColor(report.topArtists[0].artwork);
@@ -423,23 +526,6 @@ export async function enrichReport(report, onUpdate) {
     report.palette.album = await extractDominantColor(report.topAlbums[0].artwork);
   }
 
+  recomputeEnrichedInsights(report);
   onUpdate?.();
-}
-
-function recomputeGenresFromEnrichment(report) {
-  const counts = new Map();
-  for (const a of report.topArtists.slice(0, 12)) {
-    if (a.genre) {
-      counts.set(a.genre, (counts.get(a.genre) || 0) + a.count);
-    }
-  }
-  for (const t of report.topTracks.slice(0, 10)) {
-    if (t.genre) {
-      counts.set(t.genre, (counts.get(t.genre) || 0) + Math.round(t.count * 0.5));
-    }
-  }
-  report.topGenres = Array.from(counts.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 6)
-    .map(([genre, weight]) => ({ genre, weight }));
 }

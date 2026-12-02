@@ -214,7 +214,7 @@ function renderExperienceShell() {
       </button>
 
       <nav class="topbar-tabs" aria-label="Secciones del Rewind">
-        <button type="button" class="tab-btn ${state.activeTab === 'story' ? 'active' : ''}" data-tab="story">Historia (11)</button>
+        <button type="button" class="tab-btn ${state.activeTab === 'story' ? 'active' : ''}" data-tab="story">Historia (14)</button>
         <button type="button" class="tab-btn ${state.activeTab === 'archive' ? 'active' : ''}" data-tab="archive">Anuario Completo</button>
         <button type="button" class="tab-btn ${state.activeTab === 'cards' ? 'active' : ''}" data-tab="cards">Tarjetas PNG</button>
       </nav>

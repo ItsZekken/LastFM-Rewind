@@ -1,6 +1,8 @@
 /**
- * Deep Music Analytics Engine for Last.fm Rewind.
- * Computes comprehensive annual & all-time insights purely in-browser.
+ * Deep Music Analytics Engine for Last.fm Rewind v2.
+ * Computes Top Charts, Top Artist Sprint monthly race, Top Song Journey curves,
+ * Listening Age baseline, Sound Status, Listening Place, Year as a Book,
+ * 24h Circadian Clock, 365-day Heatmap, Streaks, Eddington & 5-axis Musical Archetype.
  */
 
 export const MONTHS_ES = [
@@ -56,9 +58,6 @@ export function formatFullDateES(ts) {
   return `${d.getDate()} de ${MONTHS_ES[d.getMonth()].toLowerCase()} de ${d.getFullYear()}, ${hh}:${mm}`;
 }
 
-/**
- * Extract available years sorted descending from a raw scrobble list.
- */
 export function getAvailableYears(scrobbles) {
   const counts = new Map();
   for (const s of scrobbles) {
@@ -72,13 +71,9 @@ export function getAvailableYears(scrobbles) {
     .map(([year, count]) => ({ year, count }));
 }
 
-/**
- * Compute full Rewind analytics report for a user & selected year (or 'all').
- */
 export function buildRewindReport({ username, year, allScrobbles, source = 'Last.fm' }) {
   const availableYears = getAvailableYears(allScrobbles);
 
-  // Determine target year automatically if chosen year has 0 scrobbles
   let targetYear = year;
   let filtered = [];
   if (targetYear === 'all') {
@@ -99,7 +94,6 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
     throw new Error('No hay suficientes scrobbles en este periodo para generar tu Rewind.');
   }
 
-  // Artists seen in previous years (if dataset includes history prior to targetYear)
   const priorArtists = new Set();
   if (targetYear !== 'all') {
     const yNum = Number(targetYear);
@@ -110,13 +104,12 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
     }
   }
 
-  // Aggregation maps
   const artistMap = new Map();
   const albumMap = new Map();
   const trackMap = new Map();
   const dailyMap = new Map();
   const hours = new Array(24).fill(0);
-  const weekdays = new Array(7).fill(0); // 0=Mon..6=Sun
+  const weekdays = new Array(7).fill(0);
 
   const monthlyBuckets = Array.from({ length: 12 }, (_, idx) => ({
     index: idx,
@@ -128,11 +121,11 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
     tracks: new Map(),
     artwork: '',
     genre: '',
+    previewUrl: '',
   }));
 
   let totalMinutes = 0;
 
-  // Session trackers for album-purist sessions & repeat loops
   let albumPuristSessions = 0;
   let currentAlbumKey = '';
   let currentAlbumRun = 0;
@@ -164,7 +157,7 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
     const d = new Date(s.ts * 1000);
     const month = d.getMonth();
     const hour = d.getHours();
-    const weekday = (d.getDay() + 6) % 7; // Convert Sun=0 to Mon=0..Sun=6
+    const weekday = (d.getDay() + 6) % 7;
     const dayKey = toLocalDateKey(d);
 
     const mins = s.durationMs && s.durationMs > 20000 && s.durationMs < 1800000
@@ -175,7 +168,6 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
     hours[hour]++;
     weekdays[weekday]++;
 
-    // Artist aggregation (case-insensitive merge, preserving most common capitalization)
     const aKey = s.artist.toLowerCase();
     let aRec = artistMap.get(aKey);
     if (!aRec) {
@@ -193,6 +185,8 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
         artwork: '',
         genre: '',
         previewUrl: '',
+        releaseYear: 0,
+        sampleTrack: '',
         isNew: priorArtists.size > 0 && !priorArtists.has(aKey),
       };
       artistMap.set(aKey, aRec);
@@ -207,13 +201,9 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
 
     const tShortKey = s.track.toLowerCase();
     const prevATrack = aRec.tracks.get(tShortKey);
-    if (!prevATrack) {
-      aRec.tracks.set(tShortKey, { track: s.track, count: 1 });
-    } else {
-      prevATrack.count++;
-    }
+    if (!prevATrack) aRec.tracks.set(tShortKey, { track: s.track, count: 1 });
+    else prevATrack.count++;
 
-    // Track aggregation
     const tKey = `${aKey}|||${tShortKey}`;
     let tRec = trackMap.get(tKey);
     if (!tRec) {
@@ -224,6 +214,7 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
         count: 0,
         firstTs: s.ts,
         lastTs: s.ts,
+        months: new Array(12).fill(0),
         monthsSet: new Set(),
         dayCounts: new Map(),
         caaMbid: s.caaMbid || '',
@@ -231,19 +222,20 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
         artwork: '',
         previewUrl: '',
         genre: '',
+        releaseYear: 0,
         durationMs: s.durationMs || 0,
       };
       trackMap.set(tKey, tRec);
     }
     tRec.count++;
     tRec.lastTs = s.ts;
+    tRec.months[month]++;
     tRec.monthsSet.add(month);
     tRec.dayCounts.set(dayKey, (tRec.dayCounts.get(dayKey) || 0) + 1);
     if (!tRec.album && s.album) tRec.album = s.album;
     if (!tRec.caaMbid && s.caaMbid) tRec.caaMbid = s.caaMbid;
     if (!tRec.imageUrl && s.imageUrl) tRec.imageUrl = s.imageUrl;
 
-    // Album aggregation
     if (s.album) {
       const alKey = `${aKey}|||${s.album.toLowerCase()}`;
       let alRec = albumMap.get(alKey);
@@ -257,6 +249,7 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
           imageUrl: s.imageUrl || '',
           artwork: '',
           genre: '',
+          releaseYear: 0,
         };
         albumMap.set(alKey, alRec);
       }
@@ -266,42 +259,27 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
       if (!alRec.imageUrl && s.imageUrl) alRec.imageUrl = s.imageUrl;
     }
 
-    // Monthly bucket
     const mb = monthlyBuckets[month];
     mb.count++;
     const mArtist = mb.artists.get(aKey);
-    if (!mArtist) {
-      mb.artists.set(aKey, { artist: s.artist, count: 1, caaMbid: s.caaMbid || '' });
-    } else {
+    if (!mArtist) mb.artists.set(aKey, { artist: s.artist, count: 1, caaMbid: s.caaMbid || '' });
+    else {
       mArtist.count++;
       if (!mArtist.caaMbid && s.caaMbid) mArtist.caaMbid = s.caaMbid;
     }
     const mTrack = mb.tracks.get(tKey);
-    if (!mTrack) {
-      mb.tracks.set(tKey, { track: s.track, artist: s.artist, count: 1 });
-    } else {
-      mTrack.count++;
-    }
+    if (!mTrack) mb.tracks.set(tKey, { track: s.track, artist: s.artist, count: 1 });
+    else mTrack.count++;
     if (s.album) {
       const alKey = `${aKey}|||${s.album.toLowerCase()}`;
       const mAlb = mb.albums.get(alKey);
-      if (!mAlb) {
-        mb.albums.set(alKey, { album: s.album, artist: s.artist, count: 1 });
-      } else {
-        mAlb.count++;
-      }
+      if (!mAlb) mb.albums.set(alKey, { album: s.album, artist: s.artist, count: 1 });
+      else mAlb.count++;
     }
 
-    // Daily bucket
     let dayRec = dailyMap.get(dayKey);
     if (!dayRec) {
-      dayRec = {
-        date: dayKey,
-        count: 0,
-        artists: new Map(),
-        tracks: new Map(),
-        albums: new Map(),
-      };
+      dayRec = { date: dayKey, count: 0, artists: new Map(), tracks: new Map(), albums: new Map() };
       dailyMap.set(dayKey, dayRec);
     }
     dayRec.count++;
@@ -311,11 +289,9 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
       dayRec.albums.set(`${s.artist} — ${s.album}`, (dayRec.albums.get(`${s.artist} — ${s.album}`) || 0) + 1);
     }
 
-    // Session analysis (gap <= 45 min)
     const gap = prevTs ? s.ts - prevTs : 0;
     const isContinuous = prevTs > 0 && gap <= 2700;
 
-    // Album consecutive run
     const albSessionKey = s.album ? `${aKey}|||${s.album.toLowerCase()}` : '';
     if (albSessionKey && isContinuous && albSessionKey === currentAlbumKey) {
       currentAlbumRun++;
@@ -333,7 +309,6 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
       }
     }
 
-    // Single-track repeat loop
     if (isContinuous && tKey === currentLoopKey) {
       currentLoopRun++;
     } else {
@@ -354,7 +329,6 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
   }
   commitAlbumRun();
 
-  // Finalize sorted Top Artists
   const topArtists = Array.from(artistMap.values())
     .sort((a, b) => b.count - a.count)
     .map((a, idx) => {
@@ -372,28 +346,44 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
         }
       }
 
+      // Cumulative monthly curve for Top Artist Sprint
+      const cumulativeMonths = [];
+      let acc = 0;
+      for (let m = 0; m < 12; m++) {
+        acc += a.months[m];
+        cumulativeMonths.push(acc);
+      }
+
+      const estimatedArtistHours = Math.max(1, Math.round((a.count * DEFAULT_TRACK_MINUTES) / 60));
+
       return {
         rank: idx + 1,
         artist: a.artist,
         count: a.count,
         share: (a.count / totalScrobbles) * 100,
+        estimatedHours: estimatedArtistHours,
         uniqueTracks: a.tracks.size,
         uniqueAlbums: a.albums.size,
         topTracks: sortedArtistTracks.slice(0, 3),
         topTrack: sortedArtistTracks[0] || null,
         peakMonth: MONTHS_ES[peakMonthIdx],
+        peakMonthIdx,
+        monthlyCounts: a.months,
+        cumulativeMonths,
         longestStreakDays: maxArtistStreak,
         activeDays: a.days.size,
+        firstTs: a.firstTs,
         isNew: a.isNew,
         caaMbid: a.caaMbid,
         imageUrl: a.imageUrl,
         artwork: a.imageUrl || (a.caaMbid ? `https://coverartarchive.org/release/${a.caaMbid}/front-500` : ''),
         genre: '',
         previewUrl: '',
+        releaseYear: 0,
+        sampleTrack: sortedArtistTracks[0]?.track || '',
       };
     });
 
-  // Finalize sorted Top Tracks
   const topTracks = Array.from(trackMap.values())
     .sort((a, b) => b.count - a.count)
     .map((t, idx) => {
@@ -405,6 +395,7 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
           peakDay = dk;
         }
       }
+      const peakMonthIdx = t.months.indexOf(Math.max(...t.months));
       return {
         rank: idx + 1,
         track: t.track,
@@ -415,17 +406,19 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
         firstTs: t.firstTs,
         peakDay,
         peakDayCount,
+        peakMonth: MONTHS_ES[peakMonthIdx],
+        monthlyCounts: t.months,
         monthsActive: t.monthsSet.size,
         caaMbid: t.caaMbid,
         imageUrl: t.imageUrl,
         artwork: t.imageUrl || (t.caaMbid ? `https://coverartarchive.org/release/${t.caaMbid}/front-500` : ''),
         previewUrl: '',
         genre: '',
+        releaseYear: 0,
         durationMs: t.durationMs,
       };
     });
 
-  // Finalize sorted Top Albums
   const topAlbums = Array.from(albumMap.values())
     .sort((a, b) => b.count - a.count)
     .map((al, idx) => ({
@@ -439,9 +432,9 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
       imageUrl: al.imageUrl,
       artwork: al.imageUrl || (al.caaMbid ? `https://coverartarchive.org/release/${al.caaMbid}/front-500` : ''),
       genre: '',
+      releaseYear: 0,
     }));
 
-  // Monthly Eras
   const maxMonthCount = Math.max(...monthlyBuckets.map((m) => m.count), 1);
   const months = monthlyBuckets.map((m) => {
     const topArtist = Array.from(m.artists.values()).sort((a, b) => b.count - a.count)[0] || null;
@@ -459,10 +452,10 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
       isPeak: m.count === maxMonthCount && m.count > 0,
       artwork: topArtist?.caaMbid ? `https://coverartarchive.org/release/${topArtist.caaMbid}/front-500` : '',
       genre: '',
+      previewUrl: '',
     };
   });
 
-  // Daily stats, Streaks, Peak Day & Eddington Number
   const sortedDayKeys = Array.from(dailyMap.keys()).sort();
   const dailySeries = {};
   const dayCountsArray = [];
@@ -484,12 +477,9 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
     };
     dailySeries[dk] = summary;
 
-    if (!peakDay || rec.count > peakDay.count) {
-      peakDay = summary;
-    }
+    if (!peakDay || rec.count > peakDay.count) peakDay = summary;
   }
 
-  // Streaks
   let longestStreak = { days: sortedDayKeys.length ? 1 : 0, startDate: sortedDayKeys[0] || '', endDate: sortedDayKeys[0] || '' };
   let curLen = 1;
   let curStart = sortedDayKeys[0] || '';
@@ -497,11 +487,7 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
     if (daysBetweenKeys(sortedDayKeys[i - 1], sortedDayKeys[i]) === 1) {
       curLen++;
       if (curLen > longestStreak.days) {
-        longestStreak = {
-          days: curLen,
-          startDate: curStart,
-          endDate: sortedDayKeys[i],
-        };
+        longestStreak = { days: curLen, startDate: curStart, endDate: sortedDayKeys[i] };
       }
     } else {
       curLen = 1;
@@ -509,7 +495,6 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
     }
   }
 
-  // Eddington number: max E where at least E days have >= E scrobbles
   dayCountsArray.sort((a, b) => b - a);
   let eddington = 0;
   for (let i = 0; i < dayCountsArray.length; i++) {
@@ -517,7 +502,6 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
     else break;
   }
 
-  // Circadian metrics
   const peakHour = hours.indexOf(Math.max(...hours));
   const nightCount = hours[21] + hours[22] + hours[23] + hours[0] + hours[1] + hours[2] + hours[3] + hours[4];
   const morningCount = hours[5] + hours[6] + hours[7] + hours[8] + hours[9] + hours[10] + hours[11];
@@ -549,20 +533,15 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
     };
   }
 
-  // Most loyal track (active across the most distinct months, tie-broken by playcount)
   const mostLoyalTrack = [...topTracks].sort((a, b) => {
     if (b.monthsActive !== a.monthsActive) return b.monthsActive - a.monthsActive;
     return b.count - a.count;
   })[0] || null;
 
-  // One-hit wonder artists (1 unique track played)
   const oneHitWondersCount = topArtists.filter((a) => a.uniqueTracks === 1).length;
   const newArtistsCount = topArtists.filter((a) => a.isNew).length;
-
-  // Top 5 artists concentration %
   const top5Share = topArtists.slice(0, 5).reduce((sum, a) => sum + a.share, 0);
 
-  // Build 5-axis Musical Archetype
   const loyaltyScore = Math.min(100, Math.round(top5Share * 1.9));
   const avgTracksPerTopAlbum =
     topAlbums.slice(0, 10).reduce((s, a) => s + a.uniqueTracks, 0) / Math.max(1, Math.min(10, topAlbums.length));
@@ -592,11 +571,54 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
     albumPuristSessions,
   });
 
+  // Sound Status (Wrapped 2026 inspired)
+  const soundStatus = computeSoundStatus({
+    topArtists,
+    months,
+    uniqueArtists: artistMap.size,
+    bestLoop,
+    top5Share,
+  });
+
+  // Listening Place (Wrapped 2026 inspired)
+  const listeningPlace = computeListeningPlace({
+    peakHour,
+    nightShare,
+    albumPuristSessions,
+    longestStreak,
+    topArtist: topArtists[0],
+    topAlbum: topAlbums[0],
+    estimatedHours: Math.round(totalMinutes / 60),
+  });
+
+  // Your Year as a Book (Wrapped 2026 inspired)
+  const yearAsBook = computeYearAsBook({
+    username,
+    year: targetYear,
+    archetype,
+    soundStatus,
+    peakHour,
+    topArtist: topArtists[0],
+    topTrack: topTracks[0],
+    activeDays: sortedDayKeys.length,
+    uniqueAlbums: albumMap.size,
+  });
+
   const firstRaw = filtered[0];
   const lastRaw = filtered[filtered.length - 1];
-
   const estimatedHours = Math.round(totalMinutes / 60);
   const estimatedDays = Number((totalMinutes / 1440).toFixed(1));
+
+  // Initial listening age fallback (refined immediately as iTunes releaseYears load)
+  const listeningAge = {
+    age: 24,
+    avgReleaseYear: (targetYear === 'all' ? new Date().getFullYear() : Number(targetYear)) - 5,
+    decades: [{ decade: '2020s', pct: 100 }],
+    oldest: null,
+    newest: null,
+    verdict: 'Calculando el año de lanzamiento real de tus discos y canciones más escuchadas…',
+    isEstimated: true,
+  };
 
   return {
     username,
@@ -645,11 +667,132 @@ export function buildRewindReport({ username, year, allScrobbles, source = 'Last
     bestLoop,
     mostLoyalTrack,
     archetype,
+    soundStatus,
+    listeningPlace,
+    yearAsBook,
+    listeningAge,
     palette: {
       track: { h: 8, s: 75, l: 50, css: 'hsl(8, 75%, 50%)' },
       artist: { h: 35, s: 76, l: 52, css: 'hsl(35, 76%, 52%)' },
       album: { h: 155, s: 46, l: 46, css: 'hsl(155, 46%, 46%)' },
     },
+  };
+}
+
+function computeSoundStatus({ topArtists, months, uniqueArtists, bestLoop, top5Share }) {
+  const a1 = topArtists[0];
+  const a2 = topArtists[1];
+  const a3 = topArtists[2];
+  const distinctMonthlyLeaders = new Set(months.filter((m) => m.topArtist).map((m) => m.topArtist.artist.toLowerCase())).size;
+
+  if (a1 && a1.share >= 24) {
+    return {
+      badge: 'STATUS // COMPROMISO TOTAL',
+      status: 'Matrimonio de por Vida',
+      emoji: '💍',
+      desc: `Lo tuyo con ${a1.artist} (${a1.share.toFixed(1)}% de todo tu año) no es una fase: es voto eterno de fidelidad.`,
+    };
+  }
+  if (a1 && a2 && a2.count / a1.count >= 0.68) {
+    return {
+      badge: 'STATUS // DRAMA MUSICAL',
+      status: 'En un Triángulo Amoroso',
+      emoji: '⚡',
+      desc: `No pudiste elegir solo uno: ${a1.artist}, ${a2.artist}${a3 ? ` y ${a3.artist}` : ''} se pelearon tus audífonos todo el año.`,
+    };
+  }
+  if (distinctMonthlyLeaders >= 7) {
+    return {
+      badge: 'STATUS // CAMALEÓNICO',
+      status: 'Es Complicado',
+      emoji: '🌀',
+      desc: `Cambiaste de obsesión #1 en ${distinctMonthlyLeaders} meses distintos. Cada etapa del año tuvo una energía completamente nueva.`,
+    };
+  }
+  if (uniqueArtists >= 300 && top5Share < 35) {
+    return {
+      badge: 'STATUS // SIN ATADURAS',
+      status: 'Alma Libre',
+      emoji: '🧭',
+      desc: `${uniqueArtists} artistas pasaron por tu biblioteca este año. Coqueteas con todos los géneros sin jurarle exclusividad a ninguno.`,
+    };
+  }
+  if (bestLoop && bestLoop.count >= 6) {
+    return {
+      badge: 'STATUS // REPEAT-ONE',
+      status: 'Obsesión Feliz',
+      emoji: '🔁',
+      desc: `Cuando una canción te enamora, la repites sin culpa (como ${bestLoop.count}× seguidas de "${bestLoop.track}").`,
+    };
+  }
+  return {
+    badge: 'STATUS // EQUILIBRIO',
+    status: 'Relación Abierta y Sana',
+    emoji: '✦',
+    desc: `Vuelves siempre a ${a1?.artist || 'tus pilares'}, pero mantienes la puerta abierta para descubrir joyas nuevas cada mes.`,
+  };
+}
+
+function computeListeningPlace({ peakHour, nightShare, albumPuristSessions, longestStreak, topArtist, topAlbum, estimatedHours }) {
+  const hourStr = `${String(peakHour).padStart(2, '0')}:00`;
+  if (nightShare >= 42 && albumPuristSessions >= 40) {
+    return {
+      tag: 'UBICACIÓN SONORA',
+      name: 'La Última Disquería Abierta a las 2 AM',
+      vibe: 'Lluvia en el escaparate, neón cálido, vinilos ordenados por año y audífonos de estudio.',
+      why: `Con pico a las ${hourStr} y ${albumPuristSessions} sesiones de álbum completo, tu música pertenece a ese santuario nocturno donde "${topAlbum?.album || 'tus discos'}" suena sin prisas.`,
+    };
+  }
+  if (nightShare >= 38) {
+    return {
+      tag: 'UBICACIÓN SONORA',
+      name: 'Ventanilla de un Tren Nocturno en Movimiento',
+      vibe: 'Luces de ciudad pasando borrosas, auriculares aislantes y pensamientos en alta definición.',
+      why: `Tu ${nightShare.toFixed(0)}% de escuchas nocturnas junto a ${topArtist?.artist || 'tus favoritos'} convierte cada noche en un viaje cinematográfico.`,
+    };
+  }
+  if (albumPuristSessions >= 80) {
+    return {
+      tag: 'UBICACIÓN SONORA',
+      name: 'Sala Hi-Fi con Tornamesa y Café Recién Hecho',
+      vibe: 'Estanterías llenas de discos físicos, cero algoritmos y respeto sagrado por el orden del álbum.',
+      why: `${albumPuristSessions} veces te sentaste a vivir un disco entero de principio a fin. Eres pura cultura musical.`,
+    };
+  }
+  if (longestStreak.days >= 40 || estimatedHours >= 500) {
+    return {
+      tag: 'UBICACIÓN SONORA',
+      name: 'Cabina Privada de Radio Independiente',
+      vibe: 'Micrófono apagado, vúmetros ámbar bailando y una transmisión sin pausas durante todo el año.',
+      why: `Racha de ${longestStreak.days} días seguidos y ${estimatedHours} horas al aire: tu biblioteca nunca cerró emisión.`,
+    };
+  }
+  return {
+    tag: 'UBICACIÓN SONORA',
+    name: 'Azotea al Atardecer con Parlantes Analógicos',
+    vibe: 'Cielo naranja, brisa limpia y una selección curada a mano para cada momento del día.',
+    why: `Tu pico a las ${hourStr} y la rotación de ${topArtist?.artist || 'tus artistas'} le ponen banda sonora perfecta al cierre del día.`,
+  };
+}
+
+function computeYearAsBook({ username, year, archetype, soundStatus, peakHour, topArtist, topTrack, activeDays, uniqueAlbums }) {
+  const yearLabel = year === 'all' ? 'Obras Completas' : String(year);
+  const hourStr = `${String(peakHour).padStart(2, '0')}:00`;
+
+  const titles = {
+    'ARCH-01 // FULL-LP': `Crónicas en Lado A y Lado B`,
+    'ARCH-02 // AFTER-HOURS': `Manual de Supervivencia para las ${hourStr}`,
+    'ARCH-03 // REPEAT-ONE': `El Arte de Repetir la Misma Canción`,
+    'ARCH-04 // DAILY-PULSE': `${activeDays} Días con los Audífonos Puestos`,
+    'ARCH-05 // INNER-CIRCLE': `Cartas de Amor a ${topArtist?.artist || 'la Música'}`,
+    'ARCH-06 // CARTOGRAPHER': `Atlas de Frecuencias Desconocidas`,
+  };
+
+  return {
+    title: titles[archetype.code] || `Memorias Sonoras de ${yearLabel}`,
+    subtitle: `Una historia de ${soundStatus.status.toLowerCase()}, ${uniqueAlbums} discos y "${topTrack?.track || 'un himno inolvidable'}".`,
+    author: `@${username}`,
+    edition: `EDICIÓN ${yearLabel} · ${activeDays} CAPÍTULOS`,
   };
 }
 
@@ -702,7 +845,6 @@ function synthesizeArchetype(ctx) {
     },
   };
 
-  // Special case: ultra high artist diversity -> Explorer
   if (ctx.uniqueArtists >= 250 && ctx.loyaltyScore < 42) {
     return {
       code: 'ARCH-06 // CARTOGRAPHER',

@@ -142,7 +142,14 @@ test('buildRewindReport computes streaks, Eddington, album sessions, loop binges
   assert.equal(report.longestStreak.days, 3);
   assert.equal(report.totals.eddington, 3); // 3 days with >= 3 scrobbles (6, 4, 3)
   assert.equal(report.topArtists[0].artist, 'Bring Me the Horizon');
+  assert.equal(report.topArtists[0].cumulativeMonths.length, 12);
+  assert.equal(report.topArtists[0].cumulativeMonths[11], 6);
   assert.equal(report.topTracks[0].track, 'SELEDA.');
+  assert.equal(report.topTracks[0].monthlyCounts.length, 12);
   assert.equal(report.archetype.axes.length, 5);
   assert.ok(report.archetype.title.length > 0);
+  assert.ok(report.soundStatus.status.length > 0);
+  assert.ok(report.listeningPlace.name.length > 0);
+  assert.ok(report.yearAsBook.title.length > 0);
+  assert.ok(report.listeningAge.age >= 16);
 });
