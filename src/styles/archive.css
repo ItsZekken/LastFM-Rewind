@@ -1,0 +1,300 @@
+/* ============================================================
+   FULL YEARBOOK ARCHIVE & PNG SHARE CARD STUDIO
+   ============================================================ */
+.archive-shell,
+.studio-shell {
+  max-width: 1180px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 36px clamp(16px, 4vw, 40px) 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 48px;
+}
+
+.section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--rule-strong);
+}
+
+.section-title {
+  font-family: var(--font-serif);
+  font-size: clamp(2rem, 3.6vw, 3rem);
+  font-weight: 400;
+  line-height: 1;
+}
+
+.section-sub {
+  font-size: 0.9rem;
+  color: var(--ink-secondary);
+}
+
+/* ============================================================
+   365-DAY LISTENING HEATMAP CALENDAR
+   ============================================================ */
+.heatmap-panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.heatmap-scroll {
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.heatmap-grid {
+  display: grid;
+  grid-template-rows: repeat(7, 13px);
+  grid-auto-flow: column;
+  grid-auto-columns: 13px;
+  gap: 4px;
+  width: max-content;
+}
+
+.hm-cell {
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  background: hsla(38, 30%, 92%, 0.06);
+  cursor: pointer;
+  transition: transform 0.12s ease, outline 0.12s ease;
+}
+
+.hm-cell:hover {
+  transform: scale(1.25);
+  outline: 1.5px solid var(--ink-primary);
+}
+
+.hm-cell.lvl-1 { background: hsla(7, 75%, 51%, 0.25); }
+.hm-cell.lvl-2 { background: hsla(7, 75%, 51%, 0.48); }
+.hm-cell.lvl-3 { background: hsla(7, 75%, 51%, 0.74); }
+.hm-cell.lvl-4 { background: var(--accent-vermilion); }
+
+.hm-cell.empty {
+  background: transparent;
+  pointer-events: none;
+}
+
+.heatmap-inspector {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-hairline);
+  font-size: 0.84rem;
+}
+
+.heatmap-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+}
+
+.heatmap-legend .hm-cell {
+  cursor: default;
+}
+
+/* ============================================================
+   HALL OF FAME — CURATED RECORDS
+   ============================================================ */
+.records-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.record-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--rule-hairline);
+  border-radius: var(--radius-md);
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.record-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent-amber);
+}
+
+.record-value {
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-detail {
+  font-size: 0.88rem;
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
+.record-sub {
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+}
+
+/* ============================================================
+   EXPLORER CHARTS (TOP 50 FILTERABLE)
+   ============================================================ */
+.explorer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.subtab-group {
+  display: inline-flex;
+  gap: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--rule-hairline);
+  border-radius: 99px;
+  padding: 4px;
+}
+
+.subtab-btn {
+  padding: 7px 16px;
+  border-radius: 99px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  transition: all 0.2s ease;
+}
+
+.subtab-btn.active {
+  background: var(--ink-primary);
+  color: var(--bg-obsidian);
+}
+
+.search-input {
+  width: min(320px, 100%);
+  background: var(--bg-surface);
+  border: 1px solid var(--rule-strong);
+  border-radius: 99px;
+  padding: 9px 16px;
+  font-size: 0.86rem;
+}
+
+.search-input:focus {
+  outline: none;
+  border-color: var(--accent-vermilion);
+}
+
+/* ============================================================
+   PNG SHARE CARD STUDIO
+   ============================================================ */
+.studio-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: clamp(24px, 4vw, 56px);
+  align-items: start;
+}
+
+.studio-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  background: var(--bg-surface);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.theme-card-btn {
+  text-align: left;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-obsidian);
+  border: 1px solid var(--rule-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.theme-card-btn:hover {
+  border-color: var(--rule-strong);
+}
+
+.theme-card-btn.active {
+  border-color: var(--accent-vermilion);
+  background: var(--bg-elevated);
+}
+
+.theme-card-name {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.theme-card-ratio {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--ink-secondary);
+}
+
+.studio-preview-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.studio-canvas-frame {
+  width: 100%;
+  max-width: 420px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: var(--shadow-sleeve);
+  border: 1px solid var(--rule-strong);
+  background: var(--bg-obsidian);
+}
+
+.studio-canvas-frame canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media (max-width: 900px) {
+  .records-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .studio-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .records-grid {
+    grid-template-columns: 1fr;
+  }
+}

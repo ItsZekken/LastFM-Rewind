@@ -1,0 +1,16 @@
+{
+  "name": "lastfm-rewind",
+  "version": "1.0.0",
+  "description": "Interactive editorial year-in-music Rewind for Last.fm, ListenBrainz, and exported scrobble archives",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test src/tests/*.test.js"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0"
+  }
+}
